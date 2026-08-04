@@ -2,7 +2,10 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Slot = require("../models/Slots");
 const sendEmail = require("../services/emailService");
-const { doctorProfileValidation,updateProfileValidation } = require("./validation/doctorValidation");
+const {
+  doctorProfileValidation,
+  updateProfileValidation,
+} = require("./validation/doctorValidation");
 const { slotsValidation } = require("./validation/slotsValidation");
 // ================= GET DOCTORS =================
 const getAllDoctors = async (req, res) => {
@@ -111,23 +114,23 @@ const addDoctorProfile = async (req, res) => {
   }
 };
 // ================= UPDATE Doctor Profile =================
-const updateDoctorProfile =async (req,res) => {
+const updateDoctorProfile = async (req, res) => {
   try {
-    const userId=req.user.id;
-    const {error,value}=updateProfileValidation.validate(req.body,{
-      abortEarly:false,
-      stripUnknown:true
-    })
-    if(error){
+    const userId = req.user.id;
+    const { error, value } = updateProfileValidation.validate(req.body, {
+      abortEarly: false,
+      stripUnknown: true,
+    });
+    if (error) {
       return res.status(400).json({
-        message:error.details[0].message
-      })
+        message: error.details[0].message,
+      });
     }
     const user = await User.findById(userId);
     if (!user || user.role !== "doctor") {
       return res.status(403).json({ message: "Only doctors allowed" });
     }
-     const doctor = await Doctor.findOne({ userId });
+    const doctor = await Doctor.findOne({ userId });
 
     if (!doctor) {
       return res.status(404).json({
@@ -148,24 +151,62 @@ const updateDoctorProfile =async (req,res) => {
       data: doctor,
     });
   } catch (error) {
-     return res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message,
     });
   }
-}
+};
 // ================= GET Doctor Profile =================
 const getDoctorProfile = async (req, res) => {
   try {
-    const userId = req.params.id;
+    const { id } = req.params;
 
-    const doctor = await Doctor.findOne({ userId })
-      .populate("userId", "name email phone profileImage location");
+    const doctor = await Doctor.findById(id).populate(
+      "userId",
+      "name email phone profileImage location",
+    );
 
     if (!doctor) {
       return res.status(404).json({
         success: false,
-        msg: "Doctor Profile not found",
+        message: "Doctor Profile not found",
+      });
+    }
+
+    const slots = await Slot.find({
+      doctorId: doctor._id,
+      isBooked: false,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...doctor.toObject(),
+        slots,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+// ================= GET MY Doctor Profile (logged-in doctor, no id needed) =================
+const getMyDoctorProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const doctor = await Doctor.findOne({ userId }).populate(
+      "userId",
+      "name email phone profileImage location",
+    );
+
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: "Doctor Profile not found",
       });
     }
 
@@ -183,7 +224,8 @@ const getDoctorProfile = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({
-      msg: error.message,
+      success: false,
+      message: error.message,
     });
   }
 };
@@ -311,6 +353,7 @@ module.exports = {
   addDoctorProfile,
   updateDoctorProfile,
   getDoctorProfile,
+  getMyDoctorProfile,
   addSlots,
-  getAllDoctorProfile
+  getAllDoctorProfile,
 };
