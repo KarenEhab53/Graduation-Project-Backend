@@ -57,6 +57,12 @@ app.use("/api", doctorRoutes);
 const idSearchRoutes = require("./routes/idSearchRoutes");
 app.use("/api", idSearchRoutes);
 
+const folderRoutes = require("./routes/folderRoutes");
+app.use("/api", folderRoutes);
+
+const recordRoutes = require("./routes/recordRoutes");
+app.use("/api", recordRoutes);
+
 const locationsRoutes = require("./routes/locations");
 app.use("/api", locationsRoutes);
 
