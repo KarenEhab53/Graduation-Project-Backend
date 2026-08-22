@@ -272,17 +272,43 @@ const getProfile = async (req, res) => {
     res.status(500).json({ msg: error.message });
   }
 };
+// ================= GET ALL USERS  =================
+
+const getAllUsers = async (req, res) => {
+  try {
+    const users = await User.find({ role: "user" });
+    if (!users || users.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "No users found",
+      });
+    }
+    res.status(200).json({
+      success: true,
+      count: users.length,
+      data: users,
+    });
+  } catch (error) {
+    res.status(500).json({ msg: error.message });
+  }
+};
 // ================= FORGET PASSWORD =================
 const forgetPassword = async (req, res) => {
   try {
     const { email } = req.body;
     const user = await User.findOne({ email });
     if (!user) return res.status(404).json({ msg: "user not found" });
+
+    if (user.role === "admin") {
+      return res.status(403).json({
+        msg: "Admin accounts cannot reset their password this way. Contact the system owner.",
+      });
+    }
+
     const otp = Math.floor(10000 + Math.random() * 90000).toString();
     user.resetOtp = otp;
     user.resetOtpExpires = Date.now() + 10 * 60 * 1000;
     await user.save();
-    // console.log(user.email);
 
     await sendEmail(
       user.email,
@@ -424,4 +450,5 @@ module.exports = {
   deleteUser,
   getProfile,
   getUserById,
+  getAllUsers,
 };
