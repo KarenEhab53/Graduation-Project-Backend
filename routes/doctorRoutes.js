@@ -7,9 +7,10 @@ const {
   addDoctorProfile,
   getDoctorProfile,
   getMyDoctorProfile,
-  addSlots,
+  createSlots,
   updateDoctorProfile,
   getAllDoctorProfile,
+  getAvailableSlots,
 } = require("../controllers/doctorController");
 const auth = require("../middleware/authMiddleware");
 const isAdmin = require("../middleware/adminMiddleware");
@@ -21,5 +22,6 @@ router.put("/update-doctor-profile", auth, updateDoctorProfile);
 router.get("/my-doctor-profile", auth, getMyDoctorProfile);
 router.get("/get-doctor-data/:id", getDoctorProfile);
 router.get("/get-all-doctor-data", getAllDoctorProfile);
-router.post("/create-slots", auth, addSlots);
+router.post("/create-slots", auth, createSlots);
+router.get("/get-available-slots/:doctorId",getAvailableSlots);
 module.exports = router;

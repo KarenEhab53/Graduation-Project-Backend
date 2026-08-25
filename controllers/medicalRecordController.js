@@ -101,13 +101,9 @@ const getMedicalRecordsByFolder = async (req, res) => {
     });
   }
 };
-
 const updateMedicalRecord = async (req, res) => {
   try {
-    const { recordId } = req.params;
-
-    const userId = req.user.id;
-
+    // مهم: schema التعديل مش schema الإنشاء
     const { error } = updateMedicalRecordValidation.validate(req.body);
 
     if (error) {
@@ -117,74 +113,50 @@ const updateMedicalRecord = async (req, res) => {
       });
     }
 
-    const medicalRecord = await MedicalRecord.findById(recordId);
+    const { recordId } = req.params;
 
-    if (!medicalRecord) {
+    const record = await MedicalRecord.findById(recordId);
+    if (!record) {
       return res.status(404).json({
         success: false,
         message: "Medical record not found",
       });
     }
 
-    const medicalFolder = await MedicalFolder.findOne({
-      _id: medicalRecord.folderId,
-      userId: userId,
-    });
+    const { title, description, doctorName, recordDate, removeDocuments } =
+      req.body;
 
-    if (!medicalFolder) {
-      return res.status(403).json({
-        success: false,
-        message: "You are not allowed to update this record",
-      });
-    }
+    // removeDocuments ممكن توصل كـ string واحد أو array، طبّعها array دايمًا
+    const toRemove = removeDocuments
+      ? Array.isArray(removeDocuments)
+        ? removeDocuments
+        : [removeDocuments]
+      : [];
 
-    if (req.body.title) {
-      medicalRecord.title = req.body.title;
-    }
+    const keptDocuments = record.documents.filter(
+      (url) => !toRemove.includes(url),
+    );
 
-    if (req.body.description) {
-      medicalRecord.description = req.body.description;
-    }
+    const baseUrl = `${req.protocol}://${req.get("host")}`;
+    const newDocuments = req.files?.documents
+      ? req.files.documents.map((file) => `${baseUrl}/uploads/${file.filename}`)
+      : [];
 
-    if (req.body.doctorName) {
-      medicalRecord.doctorName = req.body.doctorName;
-    }
+    record.title = title ?? record.title;
+    record.description = description ?? record.description;
+    record.doctorName = doctorName ?? record.doctorName;
+    record.recordDate = recordDate ?? record.recordDate;
+    record.documents = [...keptDocuments, ...newDocuments];
 
-    if (req.body.recordDate) {
-      medicalRecord.recordDate = req.body.recordDate;
-    }
-
-    // Remove requested documents first. removeDocuments can arrive as a
-    // single string or an array, depending on how many were sent.
-    if (req.body.removeDocuments) {
-      const toRemove = Array.isArray(req.body.removeDocuments)
-        ? req.body.removeDocuments
-        : [req.body.removeDocuments];
-
-      medicalRecord.documents = medicalRecord.documents.filter(
-        (doc) => !toRemove.includes(doc),
-      );
-    }
-
-    // Then add any newly uploaded documents.
-    if (req.files && req.files.documents && req.files.documents.length > 0) {
-      const baseUrl = `${req.protocol}://${req.get("host")}`;
-
-      const newDocuments = req.files.documents.map(
-        (file) => `${baseUrl}/uploads/${file.filename}`,
-      );
-
-      medicalRecord.documents.push(...newDocuments);
-    }
-
-    await medicalRecord.save();
+    await record.save();
 
     return res.status(200).json({
       success: true,
-      message: "Medical record updated successfully",
-      record: medicalRecord,
+      message: "Medical record updated successfully.",
+      record,
     });
   } catch (error) {
+    console.error(error);
     return res.status(500).json({
       success: false,
       message: error.message,
