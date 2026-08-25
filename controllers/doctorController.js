@@ -2,6 +2,8 @@ const User = require("../models/User");
 const Doctor = require("../models/Doctor");
 const Slot = require("../models/Slots");
 const sendEmail = require("../services/emailService");
+const Appointment = require("../models/Appointment");
+
 const {
   doctorProfileValidation,
   updateProfileValidation,
@@ -298,50 +300,152 @@ const toTime = (mins) => {
   const m = String(mins % 60).padStart(2, "0");
   return `${h}:${m}`;
 };
-
-const addSlots = async (req, res) => {
+const createSlots = async (req, res) => {
   try {
-    const userId = req.user.id;
-
-    const doctor = await Doctor.findOne({ userId });
-
-    if (!doctor) {
-      return res.status(404).json({ message: "Doctor not found" });
-    }
-
     const { date, from, to } = req.body;
 
-    const start = toMinutes(from);
-    const end = toMinutes(to);
+    // Logged-in user's ID
+    const userId = req.user.id;
 
-    if (start >= end) {
+    if (!date || !from || !to) {
       return res.status(400).json({
-        message: "From must be before To",
+        success: false,
+        message: "Date, from and to are required",
       });
     }
+
+    // Find the Doctor profile
+    const doctor = await Doctor.findOne({
+      userId,
+    });
+
+    if (!doctor) {
+      return res.status(403).json({
+        success: false,
+        message: "Doctor profile not found",
+      });
+    }
+
+    // IMPORTANT:
+    // Use Doctor._id, NOT User._id
+    const doctorId = doctor._id;
 
     const slots = [];
 
-    for (let t = start; t < end; t += 30) {
-      slots.push({
-        doctorId: doctor._id,
-        date: new Date(date),
-        from: toTime(t),
-        to: toTime(t + 30),
+    const [fromHour, fromMinute] = from.split(":").map(Number);
+    const [toHour, toMinute] = to.split(":").map(Number);
+
+    let currentMinutes = fromHour * 60 + fromMinute;
+    const endMinutes = toHour * 60 + toMinute;
+
+    if (currentMinutes >= endMinutes) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid time range",
       });
     }
 
-    await Slot.insertMany(slots);
+    while (currentMinutes < endMinutes) {
+      const nextMinutes = currentMinutes + 30;
+
+      if (nextMinutes > endMinutes) {
+        break;
+      }
+
+      const currentHour = Math.floor(currentMinutes / 60);
+      const currentMinute = currentMinutes % 60;
+
+      const nextHour = Math.floor(nextMinutes / 60);
+      const nextMinute = nextMinutes % 60;
+
+      const slotFrom = `${String(currentHour).padStart(2, "0")}:${String(
+        currentMinute,
+      ).padStart(2, "0")}`;
+
+      const slotTo = `${String(nextHour).padStart(2, "0")}:${String(
+        nextMinute,
+      ).padStart(2, "0")}`;
+
+      const slot = await Slot.create({
+        doctorId: doctorId,
+        date,
+        from: slotFrom,
+        to: slotTo,
+
+        // New slot is available
+        isBooked: false,
+        bookedBy: null,
+      });
+
+      slots.push(slot);
+
+      currentMinutes = nextMinutes;
+    }
 
     return res.status(201).json({
       success: true,
       message: "Slots created successfully",
+      doctorId: doctor._id,
       slots,
     });
   } catch (error) {
+    console.error("Create slots error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "One or more slots already exist",
+      });
+    }
+
     return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Failed to create slots",
+      error: error.message,
+    });
+  }
+};
+
+const getAvailableSlots = async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+    const { date } = req.query;
+
+    if (!date) {
+      return res.status(400).json({
+        success: false,
+        message: "Date is required",
+      });
+    }
+
+    const startOfDay = new Date(date);
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const endOfDay = new Date(date);
+    endOfDay.setHours(23, 59, 59, 999);
+
+    const slots = await Slot.find({
+      doctorId,
+      date: {
+        $gte: startOfDay,
+        $lte: endOfDay,
+      },
+      isBooked: false,
+    }).sort({
+      from: 1,
+    });
+
+    return res.status(200).json({
+      success: true,
+      slots,
+    });
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to get available slots",
+      error: error.message,
     });
   }
 };
@@ -354,6 +458,7 @@ module.exports = {
   updateDoctorProfile,
   getDoctorProfile,
   getMyDoctorProfile,
-  addSlots,
+  createSlots,
   getAllDoctorProfile,
+  getAvailableSlots 
 };

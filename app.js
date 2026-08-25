@@ -63,6 +63,9 @@ app.use("/api", folderRoutes);
 const recordRoutes = require("./routes/recordRoutes");
 app.use("/api", recordRoutes);
 
+const appoinRoutes = require("./routes/appointmentRoutes");
+app.use("/api", appoinRoutes);
+
 const locationsRoutes = require("./routes/locations");
 app.use("/api", locationsRoutes);
 
@@ -70,7 +73,6 @@ const messageRoutes = require("./routes/messageRoutes");
 app.use("/api", messageRoutes);
 
 const chatRoutes = require("./routes/chatRoutes");
-
 app.use("/api/chat", chatRoutes);
 
 const port = process.env.PORT || 3000;
