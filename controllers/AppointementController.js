@@ -21,11 +21,19 @@ const bookAppointment = async (req, res) => {
       });
     }
 
-    const { slotId, patientName, phone, age, visitType, note } = value;
+    const {
+      slotId,
+      patientName,
+      phone,
+      age,
+      visitType,
+      note,
+    } = value;
 
     const patientId = req.user.id;
 
-    // Reserve slot
+    // ================= FIND & RESERVE SLOT =================
+
     const slot = await Slot.findOneAndUpdate(
       {
         _id: slotId,
@@ -49,16 +57,63 @@ const bookAppointment = async (req, res) => {
       });
     }
 
+    // ================= CHECK DOCTOR =================
+
+    if (!slot.doctorId) {
+      await Slot.findByIdAndUpdate(slot._id, {
+        $set: {
+          isBooked: false,
+          bookedBy: null,
+        },
+      });
+
+      return res.status(400).json({
+        success: false,
+        message: "This slot is not assigned to a doctor",
+      });
+    }
+
+    // Make sure this ID actually belongs to a Doctor
+    const doctor = await Doctor.findById(slot.doctorId);
+
+    if (!doctor) {
+      await Slot.findByIdAndUpdate(slot._id, {
+        $set: {
+          isBooked: false,
+          bookedBy: null,
+        },
+      });
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid doctor assigned to this slot",
+      });
+    }
+
+    console.log("========== BOOK APPOINTMENT ==========");
+    console.log("Patient ID:", patientId);
+    console.log("Slot ID:", slot._id);
+    console.log("Slot Doctor ID:", slot.doctorId);
+    console.log("Actual Doctor ID:", doctor._id);
+
+    // ================= DOCUMENT =================
+
     let documentUrl = null;
 
     if (req.file) {
       documentUrl = `/uploads/${req.file.filename}`;
     }
 
+    // ================= CREATE APPOINTMENT =================
+
     try {
       const appointment = await Appointment.create({
         patientId,
-        doctorId: slot.doctorId,
+
+        // IMPORTANT:
+        // Save Doctor._id, NOT Doctor.userId
+        doctorId: doctor._id,
+
         slotId: slot._id,
 
         patientName,
@@ -74,7 +129,13 @@ const bookAppointment = async (req, res) => {
         document: documentUrl,
 
         status: "Pending",
+        cancelledBy: null,
       });
+
+      console.log("Appointment created:");
+      console.log("Appointment ID:", appointment._id);
+      console.log("Patient ID:", appointment.patientId);
+      console.log("Doctor ID:", appointment.doctorId);
 
       return res.status(201).json({
         success: true,
@@ -111,7 +172,6 @@ const bookAppointment = async (req, res) => {
     });
   }
 };
-
 // ================= GET PATIENT APPOINTMENTS =================
 // Patient sees only Pending and Accepted appointments
 
@@ -127,12 +187,24 @@ const getMyAppointment = async (req, res) => {
     })
       .populate({
         path: "doctorId",
+
+        // البيانات المطلوبة من Doctor فقط
+        select: "consultationFee userId",
+
         populate: {
           path: "userId",
-          select: "name email phone profileImage",
+
+          // الاسم والصورة فقط من User
+          select: "name profileImage",
         },
       })
-      .populate("slotId")
+      .populate({
+        path: "slotId",
+        select: "date from to",
+      })
+      .select(
+        "-patientId -patientName -phone -age -visitType -note -document -cancelledBy -__v",
+      )
       .sort({
         date: 1,
         from: 1,
@@ -160,8 +232,10 @@ const getDoctorAppointments = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    // Find doctor profile from logged-in user
-    const doctor = await Doctor.findOne({ userId });
+    // Get Doctor profile from logged-in User
+    const doctor = await Doctor.findOne({
+      userId,
+    });
 
     if (!doctor) {
       return res.status(403).json({
@@ -176,13 +250,15 @@ const getDoctorAppointments = async (req, res) => {
       doctorId: doctor._id,
     };
 
-    // Optional filtering
     if (status) {
       filter.status = status;
     }
 
     const appointments = await Appointment.find(filter)
-      .populate("patientId", "name email phone profileImage location")
+      .populate(
+        "patientId",
+        "name email phone profileImage location"
+      )
       .populate("slotId")
       .sort({
         date: 1,
@@ -265,14 +341,12 @@ const acceptAppointment = async (req, res) => {
 };
 
 // ================= REJECT / CANCEL BY DOCTOR =================
-
 const rejectAppointmentByDoctor = async (req, res) => {
   try {
     const { appointmentId } = req.params;
-
     const userId = req.user.id;
 
-    // Find logged-in doctor
+    // Find logged-in doctor's profile
     const doctor = await Doctor.findOne({ userId });
 
     if (!doctor) {
@@ -282,12 +356,11 @@ const rejectAppointmentByDoctor = async (req, res) => {
       });
     }
 
-    // Doctor can only reject HIS pending appointment
+    // Find appointment and make sure it belongs to this doctor
     const appointment = await Appointment.findOneAndUpdate(
       {
         _id: appointmentId,
         doctorId: doctor._id,
-        status: "Pending",
       },
       {
         $set: {
@@ -303,12 +376,11 @@ const rejectAppointmentByDoctor = async (req, res) => {
     if (!appointment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Appointment not found, already processed, or does not belong to you",
+        message: "Appointment not found or does not belong to you",
       });
     }
 
-    // Release slot so another patient can book
+    // Release the slot
     await Slot.findByIdAndUpdate(appointment.slotId, {
       $set: {
         isBooked: false,
@@ -333,13 +405,12 @@ const rejectAppointmentByDoctor = async (req, res) => {
 };
 
 // ================= COMPLETE APPOINTMENT =================
-
 const completeAppointment = async (req, res) => {
   try {
     const { appointmentId } = req.params;
-
     const userId = req.user.id;
 
+    // Find logged-in doctor's profile
     const doctor = await Doctor.findOne({ userId });
 
     if (!doctor) {
@@ -349,11 +420,11 @@ const completeAppointment = async (req, res) => {
       });
     }
 
+    // Find appointment that belongs to this doctor
     const appointment = await Appointment.findOneAndUpdate(
       {
         _id: appointmentId,
         doctorId: doctor._id,
-        status: "Accepted",
       },
       {
         $set: {
@@ -368,8 +439,7 @@ const completeAppointment = async (req, res) => {
     if (!appointment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Appointment not found, not accepted, or does not belong to you",
+        message: "Appointment not found or does not belong to you",
       });
     }
 
@@ -388,7 +458,6 @@ const completeAppointment = async (req, res) => {
     });
   }
 };
-
 // ================= CANCEL BY USER =================
 
 const cancelAppointmentByUser = async (req, res) => {
