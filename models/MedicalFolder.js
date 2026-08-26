@@ -31,9 +31,15 @@ const medicalFolderSchema = new mongoose.Schema(
       ],
     },
 
-    qrToken: String,
+    qrToken: {
+      type: String,
+      default: null,
+    },
 
-    qrExpiresAt: Date,
+    qrExpiresAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true },
 );
